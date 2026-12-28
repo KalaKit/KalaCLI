@@ -41,7 +41,6 @@ using KalaHeaders::KalaLog::DateFormat;
 
 using KalaHeaders::KalaMath::vec2;
 
-using KalaHeaders::KalaString::SplitString;
 using KalaHeaders::KalaString::IsStringInRange;
 
 using KalaCLI::MAX_PAGE_LINES;
@@ -49,6 +48,7 @@ using KalaCLI::MAX_TYPED_TEXT_HISTORY;
 using KalaCLI::COMMAND_PREFIX;
 using KalaCLI::KalaCLICore;
 using KalaCLI::Command;
+using KalaCLI::CommandPrintType;
 using KalaCLI::PageDirection;
 
 #ifdef __linux__
@@ -85,6 +85,8 @@ static constexpr u32 HEIGHT_MIN = 15;
 static bool isVerboseLoggingEnabled{};
 static path exePath{};
 
+static CommandPrintType commandPrintType{};
+ 
 struct CoreData
 {
 	atomic<bool> startedUpdate{};
@@ -180,8 +182,8 @@ static const string cmdExit =           string(COMMAND_PREFIX) + "e";
 
 static vector<Command> addedCommands{};
 
-static function<void(u32, string&)> highlightedRowEnterAction{};
-static function<void(string&)> prefixlessInputAction{};
+static function<void(u32, string)> highlightedRowEnterAction{};
+static function<void(string)> prefixlessInputAction{};
 
 enum class ALLOWED_KEY : u32
 {
@@ -502,7 +504,7 @@ namespace KalaCLI
 
         if (length > 0
             && length < MAX_PATH)
-        {	
+        {
             exePath = path(buffer);
         }
         else
@@ -553,6 +555,23 @@ namespace KalaCLI
 
     bool KalaCLICore::CanConsoleWriteToPage() { return pageData.canConsoleWriteToPage.load(); }
     void KalaCLICore::SetConsoleWritesToPageState(bool state) { pageData.canConsoleWriteToPage.store(state); }
+
+	CommandPrintType KalaCLICore::GetCommandPrintType() { return commandPrintType; }
+	void KalaCLICore::SetCommandPrintType(CommandPrintType newValue)
+	{
+		commandPrintType = newValue;
+		
+		string cpt = commandPrintType == CommandPrintType::NONE
+			? "none"
+			: (commandPrintType == CommandPrintType::COMMANDS
+				? "commands"
+				: "all");
+
+        if (isVerboseLoggingEnabled)
+        {
+            AppendToPage("Set command print type to '" + cpt + "'.");
+        }
+	}
 
     bool KalaCLICore::GetWrapState() { return pageData.isWrapped; }
     void KalaCLICore::SetWrapState(bool state)
@@ -740,14 +759,14 @@ namespace KalaCLI
         coreData.isUserTextUpdateDirty = true;
     }
 
-    void KalaCLICore::SetHighlightedRowEnterAction(function<void(u32, string&)> action)
+    void KalaCLICore::SetHighlightedRowEnterAction(function<void(u32, string)> action)
     {
         if (isVerboseLoggingEnabled) AppendToPage("Updated highlighted enter action.");
         
         highlightedRowEnterAction = action;
     }
 
-    void KalaCLICore::SetPrefixlessInputAction(function<void(string&)> action)
+    void KalaCLICore::SetPrefixlessInputAction(function<void(string)> action)
     {
         if (isVerboseLoggingEnabled) AppendToPage("Updated prefixless input action.");
         
@@ -756,21 +775,95 @@ namespace KalaCLI
 
     void KalaCLICore::SendCommand(string_view command)
     {
+    	if ((commandPrintType == CommandPrintType::COMMANDS
+    		&& command.starts_with(COMMAND_PREFIX))
+    		|| commandPrintType == CommandPrintType::ALL)
+    	{
+    		AppendToPage(command);
+    	}
+        	
         if (!command.starts_with(COMMAND_PREFIX))
         {
-            if (prefixlessInputAction) prefixlessInputAction(inputData.typedText);
+            if (prefixlessInputAction) prefixlessInputAction(string(command));
             return;
         }
 
-        vector<string> split{};
-        string err = SplitString(command, " ", split);
-        if (!err.empty())
+        auto split_quotes = [](string_view input) -> vector<string>
+            {
+                vector<string> result{};
+                string current{};
+                bool inQuotes{};
+                bool hasArgument{};
+                
+                for (size_t i = 0; i < input.size(); i++)
+                {
+                    char c = input[i];
+                    
+                    if (c == '\\')
+                    {
+                        size_t start = i;
+                        
+                        while (i + 1 < input.size()
+                            && input[i + 1] == '\\')
+                        {
+                            i++;
+                        }
+                        
+                        size_t count = i - start + 1;
+                        
+                        if (i + 1 < input.size()
+                            && input[i + 1] == '"')
+                        {
+                            current.append(count / 2, '\\');
+                            
+                            if (count % 2 != 0) current += '"';
+                            else inQuotes = !inQuotes;
+                            
+                            i++;
+                        }
+                        else current.append(count, '\\');
+                        
+                        hasArgument = true;
+                    }                    
+                    else if (c == '"')
+                    {
+                        inQuotes = !inQuotes;
+                        hasArgument = true;
+                    }
+                    else if (c == ' '
+                        && !inQuotes)
+                    {
+                        if (hasArgument)
+                        {
+                            result.push_back(std::move(current));
+                            current.clear();
+                            hasArgument = false;
+                        }
+                    }
+                    else
+                    {
+                        current += c;
+                        hasArgument = true;
+                    }
+                }
+                
+                if (inQuotes) return {};
+                if (hasArgument) result.push_back(std::move(current));
+                
+                return result;
+            };
+            
+        string_view commandName = command.substr(0, command.find(' '));
+        
+        vector<string> split = commandName == cmdCommand
+            ? vector<string>{ string(commandName) }
+            : split_quotes(command);
+        if (split.empty())
         {
-            ForceClose(
-                "KalaCLI core error",
-                "Failed to send command '" + string(command) + "'! Reason: " + err);
+            AppendToPage("ERROR: Quoted command argument was left without ending quote");
+            return;
         }
-
+        
         string cmd = split[0];
         string cmdContent{};
 
@@ -1491,7 +1584,7 @@ namespace KalaCLI
                     size_t spacePos = src.rfind(' ', searchLimit);
                     if (spacePos != string::npos
                         && spacePos > start
-                        && spacePos < searchLimit)
+                        && spacePos <= searchLimit)
                     {
                         c++;
                         start = spacePos + 1;
@@ -2009,7 +2102,7 @@ namespace KalaCLI
 
                                         if (spacePos != string::npos
                                             && spacePos > start
-                                            && spacePos < searchLimit)
+                                            && spacePos <= searchLimit)
                                         {
                                             end = spacePos;
                                         }
