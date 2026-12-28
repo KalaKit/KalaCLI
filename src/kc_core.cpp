@@ -474,7 +474,8 @@ namespace KalaCLI
             {
 #if defined(KWIN_ANY)
                 HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
-                HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+                HANDLE hOut = (HANDLE)_get_osfhandle(coreData.real_out);
+                
                 SetConsoleMode(hIn, coreData.g_origInMode);
                 SetConsoleMode(hOut, coreData.g_origOutMode);
                 SetConsoleOutputCP(coreData.g_origOutCP);
@@ -694,6 +695,9 @@ namespace KalaCLI
     
     void KalaCLICore::AppendToPage(string_view line)
     {
+    		//there was nothing to print...
+        if (line.empty()) return;
+
         if (!coreData.startedUpdate.load())
         {
             Log::Print(line, true);
@@ -1381,7 +1385,7 @@ namespace KalaCLI
             DWORD newOut = coreData.g_origOutMode;
             newOut |= ENABLE_VIRTUAL_TERMINAL_PROCESSING
                 | ENABLE_PROCESSED_OUTPUT
-                | ENABLE_WRAP_AT_EOL_OUTPUT;
+                | DISABLE_NEWLINE_AUTO_RETURN;
             //disable for better unicode borders
             newOut &= ~ENABLE_LVB_GRID_WORLDWIDE;
             SetConsoleMode(hOut, newOut);
@@ -1602,10 +1606,8 @@ namespace KalaCLI
                     "Failed to clear console screen! Reason: " + err);
             }
 
-            //disable wrapping and write error message
-            if (!write_to_console(
-                "\x1b[?7h"
-                "Cannot draw, console " + target + " is too small!"))
+            //write error message
+            if (!write_to_console("Cannot draw, console " + target + " is too small!"))
             {
                 ForceClose(
                     "KalaCLI core error",
@@ -1998,9 +2000,6 @@ namespace KalaCLI
                 horizontalBar.reserve(coreData.innerW * 3);
                 for (u32 i = 0; i < coreData.innerW; ++i) horizontalBar += "─";
 
-                //disable auto-wrap
-                coreData.frame << "\x1b[?7l";
-
                 if (!coreData.isResizeDirty
                     && !coreData.isUserTextUpdateDirty)
                 {
@@ -2035,9 +2034,10 @@ namespace KalaCLI
                         "Failed to clear console screen! Reason: " + err);
                 }
 
-                draw_top_border(horizontalBar, w);
+				coreData.frame << "\x1b[1;1H";
+				draw_top_border(horizontalBar, w);
 
-                auto draw_middle = [&]() -> void
+				auto draw_middle = [&]() -> void
                     {
                         int total{};
                         {
@@ -2249,20 +2249,24 @@ namespace KalaCLI
                             }
 
                             u32 absRow = pageData.pageTop + contentIndex;
+                            
+                            coreData.frame << "\x1b[" << (i + 2) << ";1H";
+                            
                             if (coreData.inPageMode
                                 && inScrollRegion
                                 && absRow == pageData.pageSelection)
                             {
-                                coreData.frame << "\n│\x1b[7m" << line << "\x1b[0m│";
+                                coreData.frame << "│\x1b[7m" << line << "\x1b[0m│";
                             }
-                            else coreData.frame << "\n│" << line << "│";
+                            else coreData.frame << "│" << line << "│";
                         }
                     };
                     
                 draw_middle();
 
                 //bottom border
-                coreData.frame << "\n└" << horizontalBar << "┘";
+                coreData.frame << "\x1b[" << pageH << ";1H";
+                coreData.frame << "└" << horizontalBar << "┘";
 
                 return pageH + 1;
             };
@@ -2333,15 +2337,16 @@ namespace KalaCLI
                     ? coreData.innerW - visibleText.size()
                     : 0;
 
-                frame << "\x1b[?7l";
-                //snap cursor to where page box stopped + wrap still disabled
+                //snap cursor to where page box stopped
                 frame << "\x1b[" << inputStartRow << ";1H";
 
                 //top border
-                frame << "┌" << horizontalBar << "┐\n";
+                frame << "┌" << horizontalBar << "┐";
                 //middle
-                frame << "│" << visibleText << string(pad, ' ') << "│\n";
+                frame << "\x1b[" << (inputStartRow + 1) << ";1H";
+                frame << "│" << visibleText << string(pad, ' ') << "│";
                 //bottom border
+                frame << "\x1b[" << (inputStartRow + 2) << ";1H";
                 frame << "└" << horizontalBar << "┘";
                 
                 //snap cursor to input pos start
@@ -2357,9 +2362,6 @@ namespace KalaCLI
 				if (visibleCursor > coreData.innerW) visibleCursor = coreData.innerW;
 
                 frame << "\x1b[" << (inputStartRow + 1) << ";" << (2 + visibleCursor) << "H";
-
-                //re-enable auto-wrap
-                frame << "\x1b[?7h";
 
                 if (!fullUpdate
                     && !write_to_console(std::move(inputFrame).str()))
