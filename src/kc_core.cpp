@@ -699,18 +699,72 @@ namespace KalaCLI
             Log::Print(line, true);
             return;
         }
+        
+        static constexpr size_t TAB_WIDTH = 8;
 
         lock_guard<mutex> lock(coreData.externalMutex);
-        if (pageData.pageCount < MAX_PAGE_LINES)
-        {
-            pageData.pageContent[(pageData.pageHead + pageData.pageCount) % MAX_PAGE_LINES] = line;
-            ++pageData.pageCount;
-        }
-        else
-        {
-            pageData.pageContent[pageData.pageHead] = line;
-            pageData.pageHead = (pageData.pageHead + 1) % MAX_PAGE_LINES;
-        }
+        
+        auto append_row = [&](string_view row) -> void
+        	{        
+        		if (pageData.pageCount < MAX_PAGE_LINES)
+		        {
+		            pageData.pageContent[
+		            	(pageData.pageHead + pageData.pageCount) 
+		            	% MAX_PAGE_LINES] = row;
+		            ++pageData.pageCount;
+		        }
+		        else
+		        {
+		            pageData.pageContent[pageData.pageHead] = row;
+		            pageData.pageHead = 
+		            	(pageData.pageHead + 1) % MAX_PAGE_LINES;
+		        }
+        	};
+        
+		string row{};
+		row.reserve(line.size());
+		
+		size_t column{};
+		
+		for (size_t i = 0; i < line.size(); ++i)
+		{
+			char c = line[i];
+			
+			//windows-style newline
+			if (c == '\r'
+				&& i + 1 < line.size()
+				&& line[i + 1] == '\n')
+			{
+				++i;
+				c = '\n';
+			}
+			
+			//start a new logical page row
+			if (c == '\n')
+			{
+				append_row(row);
+				
+				row.clear();
+				column = 0;
+			}
+			//advance to the next tab stop
+			else if (c == '\t')
+			{
+				size_t spaces = TAB_WIDTH - (column % TAB_WIDTH);
+				
+				row.append(spaces, ' ');
+				column += spaces;
+			}
+			//append regular text
+			else
+			{
+				row += c;
+				++column;
+			}
+		}
+		
+		//append the final row, including intentional empty rows
+		append_row(row);
 
         if (pageData.canConsoleWriteToPage) pageData.hasAppendedConsoleText = true;
 
