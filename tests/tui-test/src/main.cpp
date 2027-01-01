@@ -22,84 +22,84 @@ using std::this_thread::sleep_for;
 
 int main(int argc, char* argv[])
 {
-    //print user message
-    KalaCLICore::SetPrefixlessInputAction([](string& msg)
-        {
-            KalaCLICore::AppendToPage("user message: " + msg);
-        });
+	//print user message
+	KalaCLICore::SetPrefixlessInputAction([](string& msg)
+		{
+			KalaCLICore::AppendToPage("user message: " + msg);
+		});
 
-    //test console wrapping states
-    KalaCLICore::AddCommand(
-        {
-            .primaryParam = "tw",
-            .description = "toggle wrapping",
-            .targetFunction = [](const vector<string>& _)
-                {
-                    KalaCLICore::SetWrapState(!KalaCLICore::GetWrapState());
-                }
-        });
+	//test console wrapping states
+	KalaCLICore::AddCommand(
+		{
+			.primaryParam = "tw",
+			.description = "toggle wrapping",
+			.targetFunction = [](const vector<string>& _)
+				{
+					KalaCLICore::SetWrapState(!KalaCLICore::GetWrapState());
+				}
+		});
 
-    if (argc > 1)
-    {
-        string command{};
-        for (int i = 1; i < argc; ++i)
-        {
-            if (i > 1) command += " ";
-            command += argv[i];
-        }
+	if (argc > 1)
+	{
+		string command{};
+		for (int i = 1; i < argc; ++i)
+		{
+			if (i > 1) command += " ";
+			command += argv[i];
+		}
 
-        KalaCLICore::SendCommand(command);
+		KalaCLICore::SendCommand(command);
 
-        //always exits if a command was passed, otherwise goes into cli mode
-        exit(0);
-    }
+		//always exits if a command was passed, otherwise goes into cli mode
+		exit(0);
+	}
 
-    //test complex text file reading
-    KalaCLICore::AddCommand(
-        {
-            .primaryParam = "read",
-            .description = "read lines from a text file",
-            .targetFunction = [](const vector<string>& params)
-                {
-                    if (params.empty())
-                    {
-                        KalaCLICore::AppendToPage("ERROR: Failed to open file for reading because no path was given!");
+	//test complex text file reading
+	KalaCLICore::AddCommand(
+		{
+			.primaryParam = "read",
+			.description = "read lines from a text file",
+			.targetFunction = [](const vector<string>& params)
+				{
+					if (params.empty())
+					{
+						KalaCLICore::AppendToPage("ERROR: Failed to open file for reading because no path was given!");
 
-                        return;
-                    }
-                    if (params.size() > 1)
-                    {
-                        KalaCLICore::AppendToPage("ERROR: Failed to open file for reading because too many params were given!");
+						return;
+					}
+					if (params.size() > 1)
+					{
+						KalaCLICore::AppendToPage("ERROR: Failed to open file for reading because too many params were given!");
 
-                        return;
-                    }
+						return;
+					}
 
-                    vector<string> outLines{};
-                    string err = ReadLinesFromFile(params[0], outLines);
-                    if (!err.empty())
-                    {
-                        KalaCLICore::AppendToPage("ERROR: Failed to open file for reading! Reason: " + err);
-                        return;
-                    }
+					vector<string> outLines{};
+					string err = ReadLinesFromFile(params[0], outLines);
+					if (!err.empty())
+					{
+						KalaCLICore::AppendToPage("ERROR: Failed to open file for reading! Reason: " + err);
+						return;
+					}
 
-                    KalaCLICore::SetPageContent(outLines);
-                    KalaCLICore::SetPageTitle(params[0]);
-                }
-        });
+					KalaCLICore::SetPageContent(outLines);
+					KalaCLICore::SetPageTitle(params[0]);
+				}
+		});
 
-    KalaCLICore::SetConsoleWritesToPageState(true);
-    KalaCLICore::SetWrapState(true);
-    KalaCLICore::SetPageTitle("extra long title for no particular reason");
+	KalaCLICore::SetConsoleWritesToPageState(true);
+	KalaCLICore::SetWrapState(true);
+	KalaCLICore::SetPageTitle("extra long title for no particular reason");
 
-    KalaCLICore::AppendToPage(" ");
-    KalaCLICore::AppendToPage("Type '" + string(COMMAND_PREFIX) + "help' to list all commands.");
-    
-    while(true)
-    {
-        KalaCLICore::UpdateDisplayedContent();
+	KalaCLICore::AppendToPage(" ");
+	KalaCLICore::AppendToPage("Type '" + string(COMMAND_PREFIX) + "help' to list all commands.");
+	
+	while(true)
+	{
+		KalaCLICore::UpdateDisplayedContent();
 
-        sleep_for(milliseconds(33)); //30 frames per second
-    }
+		sleep_for(milliseconds(33)); //30 frames per second
+	}
 
-    return 0;
+	return 0;
 }
